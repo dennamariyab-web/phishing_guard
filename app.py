@@ -55,7 +55,20 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 # Resolve paths relative to this file so it runs cleanly from any folder
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "phishguard.db"
+
+
+def resolve_db_path():
+    """Pick a writable SQLite path (local folder locally, /tmp on Vercel)."""
+    env_path = os.environ.get("PHISHGUARD_DB_PATH", "").strip()
+    if env_path:
+        return Path(env_path)
+    if os.environ.get("VERCEL"):
+        # Vercel serverless deployment filesystem is read-only; /tmp is writable (ephemeral)
+        return Path("/tmp") / "phishguard.db"
+    return BASE_DIR / "phishguard.db"
+
+
+DB_PATH = resolve_db_path()
 
 app = Flask(__name__, template_folder=str(BASE_DIR / "templates"))
 
@@ -63,6 +76,7 @@ app = Flask(__name__, template_folder=str(BASE_DIR / "templates"))
 app.config["SECRET_KEY"] = os.environ.get("PHISHGUARD_SECRET_KEY") or secrets.token_hex(32)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL"))
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=30)
 
 # Admin credentials (never hardcoded in source control)
@@ -89,26 +103,27 @@ EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+$")
 
 
 def get_db_connection():
-    """Open a connection to the local SQLite database."""
+    """Open a connection to the SQLite database (ensuring the table exists)."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # Lets us access columns by name
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            participant_id TEXT NOT NULL UNIQUE,
+            dummy_email TEXT NOT NULL,
+            submitted_at TEXT NOT NULL,
+            form_submitted INTEGER NOT NULL DEFAULT 1
+        )
+        """
+    )
     return conn
 
 
 def init_db():
     """Create the submissions table if it does not exist yet."""
     with get_db_connection() as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS submissions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                participant_id TEXT NOT NULL UNIQUE,
-                dummy_email TEXT NOT NULL,
-                submitted_at TEXT NOT NULL,
-                form_submitted INTEGER NOT NULL DEFAULT 1
-            )
-            """
-        )
         conn.commit()
 
 
@@ -202,6 +217,12 @@ def javascript():
     return send_from_directory(BASE_DIR, "script.js")
 
 
+@app.route("/favicon.ico")
+def favicon():
+    """Return 204 so browsers do not log 404s for favicon.ico."""
+    return ("", 204)
+
+
 # -----------------------------------------------------------------
 # API Endpoint: Save Non-Sensitive Simulation Submission
 # -----------------------------------------------------------------
@@ -262,7 +283,11 @@ def admin_login():
 
     error = None
     status_code = 200
-    client_ip = request.remote_addr or "local"
+    client_ip = (
+        request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        or request.remote_addr
+        or "local"
+    )
 
     if request.method == "POST":
         verify_csrf_token()
@@ -353,8 +378,12 @@ def clear_results():
     return redirect(url_for("results"))
 
 
-# Create the database table on startup (also works if imported by a WSGI server)
-init_db()
+# Create the database table on startup (also works when imported by Vercel/WSGI)
+try:
+    init_db()
+except sqlite3.OperationalError:
+    # Avoid crashing static page routes if a serverless filesystem is temporarily read-only
+    pass
 
 
 if __name__ == "__main__":

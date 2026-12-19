@@ -64,3 +64,14 @@ Then open:
 
 - Simulation: `http://127.0.0.1:8080`
 - Admin Login (to view Results): `http://127.0.0.1:8080/admin/login`
+
+## Deploying to Vercel
+
+This repo includes `vercel.json`, `api/index.py`, `.vercelignore`, and `.python-version` so Vercel routes all paths to Flask cleanly.
+
+1. Set these **Environment Variables** in Vercel (**Project Settings → Environment Variables**):
+   - `PHISHGUARD_ADMIN_USER` (e.g., `admin`)
+   - `PHISHGUARD_ADMIN_PASSWORD` (strong password — never commit it to Git)
+   - `PHISHGUARD_SECRET_KEY` (long random string so admin sessions persist across invocations)
+2. Keep **Root Directory** as `./` (the repo root containing `vercel.json` and `api/index.py`).
+3. **Storage note:** Vercel's deployment directory is read-only, so `app.py` automatically writes SQLite to `/tmp/phishguard.db` when `VERCEL` is set. Data in `/tmp` is **ephemeral** and may reset on cold starts or redeploys. For permanent production records, connect a managed database (such as Postgres or Turso).

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
+  ],
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "{index.html,style.css,script.js,templates/**}",
+      "excludeFiles": "{.git/**,**/__pycache__/**,**/*.db,**/*.sqlite*,README.md}"
+    }
+  }
+}

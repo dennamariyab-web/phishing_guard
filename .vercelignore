@@ -1,0 +1,10 @@
+.git
+__pycache__
+*.py[cod]
+phishguard.db
+*.db
+*.sqlite
+*.sqlite3
+.env
+.venv
+venv
